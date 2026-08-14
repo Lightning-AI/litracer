@@ -45,10 +45,10 @@ func (e *TraceEvent) AppendJSON(dst []byte) []byte {
 	dst = append(dst, `,"ph":`...)
 	dst = strconv.AppendQuote(dst, string(e.EventType))
 	dst = append(dst, `,"ts":`...)
-	dst = strconv.AppendFloat(dst, e.TimestampUs, 'f', 3, 64)
+	dst = appendChromeNumber(dst, e.TimestampUs)
 	if e.DurationUs != 0 {
 		dst = append(dst, `,"dur":`...)
-		dst = strconv.AppendFloat(dst, e.DurationUs, 'f', 3, 64)
+		dst = appendChromeNumber(dst, e.DurationUs)
 	}
 	dst = append(dst, `,"pid":`...)
 	dst = strconv.AppendInt(dst, int64(e.ProcessID), 10)
@@ -84,4 +84,12 @@ func (e *TraceEvent) AppendJSON(dst []byte) []byte {
 	}
 	dst = append(dst, '}')
 	return dst
+}
+
+// appendChromeNumber writes an integer when the value is whole microseconds.
+func appendChromeNumber(dst []byte, v float64) []byte {
+	if v == float64(int64(v)) {
+		return strconv.AppendInt(dst, int64(v), 10)
+	}
+	return strconv.AppendFloat(dst, v, 'f', 3, 64)
 }

@@ -50,9 +50,10 @@ enable_tracer(level="chunk", log_file="litdata_debug.log")
 
 ```bash
 python train.py
-litracer --quiet --validate -o litdata_trace.json litdata_debug.log
-litracer --quiet --cat download,read,delete -o io.json litdata_debug.log
-# open the json in https://ui.perfetto.dev
+litracer --quiet --validate litdata_debug.log
+# writes litdata_trace.json.gz — open in https://ui.perfetto.dev or chrome://tracing
+litracer --quiet --cat download,read,delete -o io.json.gz litdata_debug.log
+litracer --quiet -o litdata_trace.json litdata_debug.log   # uncompressed JSON
 ```
 
 `--quiet` (or `TERM=dumb`) skips the progress UI and prints a one-line summary with per-category durations. `--validate` checks the JSON parses and event counts match.
@@ -65,7 +66,7 @@ Usage:
 
 Flags:
   -h, --help            help
-  -o, --output string   Path to the output trace file (default "litdata_trace.json")
+  -o, --output string   Path to the output trace (default "litdata_trace.json.gz")
   -q, --quiet           Skip the progress UI and print a one-line summary
       --validate        Parse the output JSON and exit non-zero if it is invalid
       --cat string      Keep only these categories (download,read,delete,decompress,batch,sample,epoch,lock,crash)
@@ -98,6 +99,10 @@ Required keys: `name`, `ph`. Everything else becomes a Perfetto arg (or a well-k
 Lines without `ph` (Python `Traceback …`, blank lines, noise) are skipped.
 
 Matched `B`/`E` pairs are compacted to complete (`ph: X`) spans unless `--no-complete`. That keeps Perfetto files smaller.
+
+Output ending in `.gz` is **gzip-compressed Chrome JSON**. Both [ui.perfetto.dev](https://ui.perfetto.dev) and `chrome://tracing` open `.json.gz` directly (they sniff the gzip magic). This is the Chrome-compatible compact format — typically ~10–20× smaller than raw JSON. Perfetto protobuf (`.pftrace`) is smaller still, but `chrome://tracing` cannot open it.
+
+Default output is `litdata_trace.json.gz`. Pass `-o file.json` for uncompressed JSON.
 
 ### Stable event names (LitData current tracer)
 
@@ -138,7 +143,7 @@ lines=698 events=360 skipped=0 B=0 E=0 X=349 I=1 unmatched_B=0 unmatched_E=0 cra
 - `unmatched_B` / `unmatched_E` — duration events with no pair. A leftover open `read` at worker shutdown used to cause this; current LitData closes the last read span.
 - `crashes` — instant `crash` / `*crashed*` events. Also look at the training process stderr for `[litdata] PrepareChunksThread CRASHED`.
 
-Open `litdata_trace.json` in [ui.perfetto.dev](https://ui.perfetto.dev) (preferred) or `chrome://tracing`. For files `> 2GB`, see [Perfetto large traces](https://perfetto.dev/docs/visualization/large-traces).
+Open `litdata_trace.json.gz` in [ui.perfetto.dev](https://ui.perfetto.dev) (preferred) or `chrome://tracing`. For files `> 2GB`, see [Perfetto large traces](https://perfetto.dev/docs/visualization/large-traces).
 
 ---
 

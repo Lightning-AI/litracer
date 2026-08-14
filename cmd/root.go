@@ -9,6 +9,7 @@ import (
 	"github.com/deependujha/litracer/bubbletea"
 	"github.com/deependujha/litracer/litparser"
 	"github.com/deependujha/litracer/os_utils"
+	"github.com/deependujha/litracer/trace_writer"
 	"github.com/spf13/cobra"
 )
 
@@ -54,7 +55,7 @@ var rootCmd = &cobra.Command{
 				os.Exit(1)
 			}
 			fmt.Println(stats.String())
-			fmt.Println("wrote", outputFilepath)
+			fmt.Println("wrote", formatWrote(outputFilepath))
 			if validate {
 				if err := validateTrace(outputFilepath, stats); err != nil {
 					fmt.Fprintln(os.Stderr, "validate:", err)
@@ -78,7 +79,7 @@ var rootCmd = &cobra.Command{
 }
 
 func validateTrace(path string, stats *litparser.ParseStats) error {
-	data, err := os.ReadFile(path)
+	data, err := trace_writer.ReadChromeTraceJSON(path)
 	if err != nil {
 		return err
 	}
@@ -97,8 +98,29 @@ func validateTrace(path string, stats *litparser.ParseStats) error {
 	return nil
 }
 
+func formatWrote(path string) string {
+	info, err := os.Stat(path)
+	if err != nil {
+		return path
+	}
+	return fmt.Sprintf("%s (%s)", path, formatBytes(info.Size()))
+}
+
+func formatBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for n/div >= unit && exp < 4 {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGT"[exp])
+}
+
 func init() {
-	rootCmd.Flags().StringVarP(&outputFilepath, "output", "o", "litdata_trace.json", "Path to the output trace file")
+	rootCmd.Flags().StringVarP(&outputFilepath, "output", "o", "litdata_trace.json.gz", "Path to the output trace (.json or gzip Chrome JSON .json.gz)")
 	rootCmd.Flags().IntVarP(&numWorkers, "workers", "w", 0, "Parse goroutines (default: GOMAXPROCS)")
 	rootCmd.Flags().IntVarP(&sinkLimit, "sink", "s", 100, "Deprecated: ignored")
 	rootCmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "Skip the progress UI and print a one-line summary")

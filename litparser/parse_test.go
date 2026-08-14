@@ -208,6 +208,52 @@ func TestCategoryFilter(t *testing.T) {
 	}
 }
 
+func TestParseFileGzip(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "litdata_debug.log")
+	jsonPath := filepath.Join(dir, "trace.json")
+	gzPath := filepath.Join(dir, "trace.json.gz")
+	src, err := os.ReadFile(filepath.Join("testdata", "sample.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logPath, src, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	jsonStats, err := ParseFile(logPath, 1, 100, jsonPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gzStats, err := ParseFile(logPath, 1, 100, gzPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jsonStats.Events != gzStats.Events {
+		t.Fatalf("event count json=%d gz=%d", jsonStats.Events, gzStats.Events)
+	}
+
+	jsonInfo, err := os.Stat(jsonPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gzInfo, err := os.Stat(gzPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gzInfo.Size() >= jsonInfo.Size() {
+		t.Fatalf("gzip should be smaller: json=%d gz=%d", jsonInfo.Size(), gzInfo.Size())
+	}
+
+	doc, err := trace_writer.UnmarshalChromeTrace(gzPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.TraceEvents) != gzStats.Events {
+		t.Fatalf("gunzip events %d vs stats %d", len(doc.TraceEvents), gzStats.Events)
+	}
+}
+
 func TestOldSecondsLogConverts(t *testing.T) {
 	line := "ts:1750000000.050;PID:9; TID:1; name: decompress;ph: B;cname: cq_build_attempt_running;"
 	ev := LineToEvent(line)
