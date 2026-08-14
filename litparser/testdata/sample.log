@@ -1,0 +1,8 @@
+ts:1750000000000000.000;PID:100; TID:1; name: download_chunk_0;ph: B;cname: rail_load;dist_world_size: 1;dist_global_rank: 0;dist_num_nodes: 1;worker_world_size: 4;worker_rank: 2;
+ts:1750000000050000.000;PID:100; TID:1; name: download_chunk_0;ph: E;cname: rail_load;dist_world_size: 1;dist_global_rank: 0;dist_num_nodes: 1;worker_world_size: 4;worker_rank: 2;
+ts:1750000000051000.000;PID:100; TID:1; name: decompress;ph: B;cname: cq_build_attempt_running;dist_world_size: 1;dist_global_rank: 0;dist_num_nodes: 1;worker_world_size: 4;worker_rank: 2;
+ts:1750000000060000.000;PID:100; TID:1; name: decompress;ph: E;cname: cq_build_attempt_running;dist_world_size: 1;dist_global_rank: 0;dist_num_nodes: 1;worker_world_size: 4;worker_rank: 2;
+Traceback (most recent call last):
+  File "reader.py", line 1, in run
+TypeError: Session.__init__() got an unexpected keyword argument 'data_connection_id'
+ts:1750000000065000.000;PID:100; TID:2; name: prepare_chunks_thread_crashed_TypeError;ph: I;cname: terrible;error: TypeError: Session.__init__() got an unexpected keyword argument 'data_connection_id';dist_world_size: 1;dist_global_rank: 0;dist_num_nodes: 1;worker_world_size: 4;worker_rank: 2;

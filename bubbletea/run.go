@@ -3,6 +3,7 @@ package bubbletea
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -11,9 +12,17 @@ import (
 	"github.com/deependujha/litracer/os_utils"
 )
 
-func Run(log_file_path string, numWorkers int, sinkLimit int, outputFilepath string) {
+func Run(log_file_path string, opts litparser.ParseOptions, outputFilepath string) *litparser.ParseStats {
 	// Print the details of the file and the number of workers
 	worker_emoji := workerEmoji()
+	numWorkers := opts.Workers
+	if numWorkers < 1 {
+		numWorkers = runtime.GOMAXPROCS(0)
+		if numWorkers < 1 {
+			numWorkers = 1
+		}
+		opts.Workers = numWorkers
+	}
 
 	// Print the emoji
 	file_log := fmt.Sprintf("\t📝 Tracing log file: %s", log_file_path)
@@ -52,23 +61,35 @@ loop:
 	fmt.Println(CYAN + number_of_lines_log + RESET)
 
 	time_start := time.Now()
-	startParsing(log_file_path, numWorkers, sinkLimit, outputFilepath, numberOfLines)
+	stats := startParsing(log_file_path, opts, outputFilepath, numberOfLines)
 	time_end := time.Now()
 	elapsed := time_end.Sub(time_start)
 	elapsed_time := fmt.Sprintf("\t⏱️  Time taken to parse the log file: %s", elapsed)
 	fmt.Println(GREEN + elapsed_time + RESET)
+	if stats != nil {
+		fmt.Println(CYAN + "\t📊 " + stats.String() + RESET)
+	}
 
 	fmt.Println(GRAY + "\t✅ Parsing done." + RESET)
 	fmt.Printf("\n⚡️ Use " + RED + "chrome://tracing" + RESET + " or " + RED + "ui.perfetto.dev " + RESET + "to view the trace file: " + YELLOW + outputFilepath + RESET + "\n")
+	return stats
 }
 
-func startParsing(log_file_path string, numWorkers int, sinkLimit int, outputFilepath string, numberOfLines int) {
-	// start progress bar
-	parsedLinesCountChan := make(chan int) // channel to send number of lines parsed
+func startParsing(log_file_path string, opts litparser.ParseOptions, outputFilepath string, numberOfLines int) *litparser.ParseStats {
+	parsedLinesCountChan := make(chan int)
+	statsCh := make(chan *litparser.ParseStats, 1)
+	opts.Progress = parsedLinesCountChan
 
-	go litparser.ParseFile(log_file_path, numWorkers, sinkLimit, outputFilepath, parsedLinesCountChan)
+	go func() {
+		stats, err := litparser.ParseFileWithOptions(log_file_path, outputFilepath, opts)
+		if err != nil {
+			fmt.Println("parse error:", err)
+			os.Exit(1)
+		}
+		statsCh <- stats
+	}()
 	StartProgressBar(numberOfLines, parsedLinesCountChan)
-
+	return <-statsCh
 }
 
 func workerEmoji() string {

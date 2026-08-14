@@ -3,6 +3,7 @@ package reflection_utils
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 )
 
 // ConvertToType attempts to convert a map value to the desired type
@@ -14,40 +15,41 @@ func ConvertToType(value interface{}, targetType reflect.Type) (reflect.Value, e
 		return v, nil
 	}
 
-	// Handle common type conversions
+	s, isString := value.(string)
+
 	switch targetType.Kind() {
 	case reflect.Int:
-		if s, ok := value.(string); ok {
-			var i int
-			_, err := fmt.Sscanf(s, "%d", &i)
+		if isString {
+			i, err := strconv.Atoi(s)
 			if err == nil {
 				return reflect.ValueOf(i), nil
 			}
 		}
 	case reflect.Float64:
-		if s, ok := value.(string); ok {
-			var f float64
-			_, err := fmt.Sscanf(s, "%f", &f)
+		if isString {
+			f, err := strconv.ParseFloat(s, 64)
 			if err == nil {
 				return reflect.ValueOf(f), nil
 			}
 		}
-	case reflect.Ptr:
-		// Handle pointers, like *int
-		if targetType.Elem().Kind() == reflect.Int {
-			if s, ok := value.(string); ok {
-				var i int
-				_, err := fmt.Sscanf(s, "%d", &i)
-				if err == nil {
-					ptr := reflect.New(targetType.Elem())
-					ptr.Elem().SetInt(int64(i))
-					return ptr, nil
-				}
-			}
+	case reflect.String:
+		if isString {
+			return reflect.ValueOf(s).Convert(targetType), nil
 		}
-
+		return reflect.ValueOf(fmt.Sprint(value)).Convert(targetType), nil
+	case reflect.Ptr:
+		elem := targetType.Elem()
+		converted, err := ConvertToType(value, elem)
+		if err != nil {
+			return reflect.Value{}, err
+		}
+		ptr := reflect.New(elem)
+		ptr.Elem().Set(converted)
+		return ptr, nil
 	default:
-		return reflect.ValueOf(value).Convert(targetType), nil
+		if v.Type().ConvertibleTo(targetType) {
+			return v.Convert(targetType), nil
+		}
 	}
 	return reflect.Value{}, fmt.Errorf("unable to convert %v to type %v", value, targetType)
 }
