@@ -1,23 +1,17 @@
 # Litracer
 
-A tool for converting Lightning AI's LitData logs to Chrome-compatible trace files.
+A tool for converting Lightning AI's LitData tracer logs to Chrome/Perfetto trace files.
 
-<img width="1439" alt="Screenshot 2025-04-08 at 12 35 15 PM" src="https://github.com/user-attachments/assets/cfa919c8-2ba2-4a7a-b054-d94ccb3e15b1" />
+<img width="1439" alt="Screenshot 2025-04-08 12 35 15 PM" src="https://github.com/user-attachments/assets/cfa919c8-2ba2-4a7a-b054-d94ccb3e15b1" />
 
 ---
 
 ## Install
 
-- For linux (deb)
+- From source (this repo)
 
 ```bash
-⚡ ~ uname -m # displays machine hardware name
-# lightning-studio: x86_64
-
-# download relevant release (prefer latest version)
-⚡ ~ wget https://github.com/deependujha/litracer/releases/download/v0.0.8/litracer_0.0.8_linux_amd64.deb
-
-⚡ ~ sudo dpkg -i litracer_0.0.8_linux_amd64.deb
+go build -o litracer .
 ```
 
 - Download using go
@@ -30,19 +24,39 @@ go install github.com/deependujha/litracer@latest
 
 ## Usage
 
-```bash
-litracer <log_file>
+```python
+from litdata.debugger import enable_tracer
+
+enable_tracer(level="chunk", log_file="litdata_debug.log")
+# level="batch" | "chunk" | "sample" | "debug"
+# categories=["download", "read", "delete"]
 ```
 
-- Available options/flags:
+```bash
+python train.py
+litracer --quiet --validate -o litdata_trace.json litdata_debug.log
+litracer --quiet --cat download,read,delete -o io.json litdata_debug.log
+# open the json in https://ui.perfetto.dev
+```
+
+Flags:
 
 ```txt
 Usage:
-  litracer [flags]
+  litracer [flags] <log_file>
 
 Flags:
-  -h, --help            help for litracer
+  -h, --help            help
   -o, --output string   Path to the output trace file (default "litdata_trace.json")
-  -s, --sink int        Sink limit: number of lines to write at once (default 100)
-  -w, --workers int     Number of worker goroutines to use for parsing (default 1)
+  -q, --quiet           Skip the progress UI and print a one-line summary
+      --validate        Parse the output JSON and exit non-zero if it is invalid
+      --cat string      Keep only these categories (download,read,delete,decompress,batch,sample,epoch,lock,crash)
+      --no-complete     Keep separate B/E events instead of compacting to complete (X) spans
+  -w, --workers int     Parse goroutines (default: GOMAXPROCS)
+  -s, --sink int        Deprecated: ignored
 ```
+
+Each log line is one Chrome event: `ts:<microseconds>;PID:<pid>; TID:<tid>; name: download;ph: B;cat: download;chunk: 12;...`.
+Matched B/E pairs are compacted to complete (`ph: X`) spans for a smaller Perfetto file.
+Old logs (`download_chunk_12`, Unix-second timestamps) still convert.
+Crashes are instant events (`name: crash`, `ph: I`).

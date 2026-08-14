@@ -1,98 +1,188 @@
 package litparser
 
 import (
+	"bufio"
 	"fmt"
-	"strings"
+	"os"
+	"runtime"
 	"sync"
 
-	"github.com/deependujha/litracer/os_utils"
-	"github.com/deependujha/litracer/reflection_utils"
 	"github.com/deependujha/litracer/trace_event"
 	"github.com/deependujha/litracer/trace_writer"
 )
 
-// ParseLine
-// Each line of the log file is a key-value pair separated by a semicolon.
-// e.g. "key1:value1;key2:value2;key3:value3"
-//
-// This function parses the line and returns a map of the key-value pairs.
-func ParseLine(line string) map[string]string {
-	result := make(map[string]string)
-	pairs := strings.Split(line, ";")
-
-	for _, pair := range pairs {
-		kv := strings.SplitN(pair, ":", 2)
-		if len(kv) == 2 {
-			key := strings.ToLower(strings.TrimSpace(kv[0]))
-			value := strings.TrimSpace(kv[1])
-			result[key] = value
-		}
-	}
-
-	return result
+// ParseOptions controls conversion. Zero value uses GOMAXPROCS workers and
+// compact complete events (B/E pairs become ph=X).
+type ParseOptions struct {
+	Workers    int
+	Categories map[string]struct{}
+	Compact    bool
+	Progress   chan int
 }
 
-// worker
-// This function is used to parse the lines in parallel.
-// It reads from the channel and parses the line.
-func worker(worker_id int, lines <-chan trace_writer.JsonContent, wg *sync.WaitGroup, parsedLinesChan chan int, parsedJsonChan chan trace_writer.JsonContent) {
-	defer wg.Done()
-	_ = worker_id
-	tr := trace_event.TraceEvent{}
-
-	for line := range lines {
-		parsed_line := ParseLine(line.Content)
-		parsedLinesChan <- 1 // Send the number of lines parsed to the channel
-		// If the 'ph' key is missing, skip processing this line.
-		if _, ok := parsed_line["ph"]; !ok {
-			parsedJsonChan <- trace_writer.JsonContent{LineNo: line.LineNo, Content: ""}
-			continue
-		}
-
-		err := reflection_utils.MapToStruct(parsed_line, &tr)
-		if err != nil {
-			fmt.Println("45: Error parsing line:", err)
-			continue
-		}
-		json_data, err := tr.ToJSON()
-		if err != nil {
-			fmt.Println("Error parsing line to json:", err)
-			continue
-		}
-		parsedJsonChan <- trace_writer.JsonContent{LineNo: line.LineNo, Content: json_data}
-	}
+// ParseFile converts a LitData tracer log into a Chrome/Perfetto JSON file.
+func ParseFile(filepath string, numWorkers int, sinkLimit int, outputFile string, parsedLinesCountChan chan int) (*ParseStats, error) {
+	_ = sinkLimit
+	return ParseFileWithOptions(filepath, outputFile, ParseOptions{
+		Workers:  numWorkers,
+		Compact:  true,
+		Progress: parsedLinesCountChan,
+	})
 }
 
-// ParseFile
-// This function is used to parse the file.
-// It reads the file line by line and distributes the work to the workers.
-func ParseFile(filepath string, numWorkers int, sinkLimit int, output_file string, parsedLinesCountChan chan int) {
-	defer close(parsedLinesCountChan)
+// ParseFileWithOptions is the full conversion entry point.
+func ParseFileWithOptions(filepath, outputFile string, opts ParseOptions) (*ParseStats, error) {
+	if opts.Progress != nil {
+		defer close(opts.Progress)
+	}
 
-	linesChan := make(chan trace_writer.JsonContent)
-	parsedJsonChan := make(chan trace_writer.JsonContent)
+	lines, err := readLines(filepath)
+	if err != nil {
+		return nil, err
+	}
 
+	workers := opts.Workers
+	if workers < 1 {
+		workers = runtime.GOMAXPROCS(0)
+		if workers < 1 {
+			workers = 1
+		}
+	}
+	if workers > len(lines) && len(lines) > 0 {
+		workers = len(lines)
+	}
+
+	parsed := parseLines(lines, workers, opts.Progress)
+	if len(opts.Categories) > 0 {
+		filtered := parsed[:0]
+		for i := range parsed {
+			if _, ok := opts.Categories[parsed[i].Categories]; ok {
+				filtered = append(filtered, parsed[i])
+			}
+		}
+		parsed = filtered
+	}
+
+	parsedCount := len(parsed)
+	meta := metadataEvents(parsed)
+	all := make([]trace_event.TraceEvent, 0, len(meta)+len(parsed))
+	all = append(all, meta...)
+	all = append(all, parsed...)
+	if opts.Compact {
+		all = compactComplete(all)
+	}
+
+	stats := computeStats(len(lines), parsedCount, all)
+	if err := trace_writer.WriteChromeTrace(outputFile, all); err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
+func parseLines(lines []string, workers int, progress chan int) []trace_event.TraceEvent {
+	if len(lines) == 0 {
+		return nil
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	parts := make([][]trace_event.TraceEvent, workers)
 	var wg sync.WaitGroup
-
-	// delete the output file if it exists
-	os_utils.DeleteFile(output_file)
-	os_utils.WriteToFile(output_file, "{\"traceEvents\":[")
-	go trace_writer.TraceWriter(output_file, sinkLimit, parsedJsonChan)
-
-	// Start workers
-	for i := 0; i < numWorkers; i++ {
+	chunk := (len(lines) + workers - 1) / workers
+	for w := 0; w < workers; w++ {
+		lo := w * chunk
+		hi := lo + chunk
+		if hi > len(lines) {
+			hi = len(lines)
+		}
+		if lo >= hi {
+			continue
+		}
 		wg.Add(1)
-		go worker(i, linesChan, &wg, parsedLinesCountChan, parsedJsonChan)
+		go func(slot, lo, hi int) {
+			defer wg.Done()
+			out := make([]trace_event.TraceEvent, 0, hi-lo)
+			for i := lo; i < hi; i++ {
+				if ev, ok := ParseEvent(lines[i]); ok {
+					out = append(out, ev)
+				}
+			}
+			parts[slot] = out
+			if progress != nil {
+				progress <- hi - lo
+			}
+		}(w, lo, hi)
 	}
+	wg.Wait()
 
-	if err := os_utils.ReadFileLineByLine(filepath, linesChan); err != nil {
-		fmt.Println("Error reading file:", err)
-		return
+	total := 0
+	for _, p := range parts {
+		total += len(p)
 	}
+	events := make([]trace_event.TraceEvent, 0, total)
+	for _, p := range parts {
+		events = append(events, p...)
+	}
+	return events
+}
 
-	wg.Wait() // Wait for workers to finish
-	close(parsedJsonChan)
+func compactComplete(events []trace_event.TraceEvent) []trace_event.TraceEvent {
+	type key struct {
+		pid  int
+		tid  int
+		name string
+	}
+	stacks := make(map[key][]int, 64)
+	drop := make([]bool, len(events))
+	for i := range events {
+		e := &events[i]
+		switch e.EventType {
+		case trace_event.BEGIN:
+			k := key{e.ProcessID, e.ThreadID, e.Name}
+			stacks[k] = append(stacks[k], i)
+		case trace_event.END:
+			k := key{e.ProcessID, e.ThreadID, e.Name}
+			st := stacks[k]
+			if len(st) == 0 {
+				continue
+			}
+			bi := st[len(st)-1]
+			stacks[k] = st[:len(st)-1]
+			b := &events[bi]
+			b.EventType = trace_event.COMPLETE
+			dur := e.TimestampUs - b.TimestampUs
+			if dur < 0 {
+				dur = 0
+			}
+			b.DurationUs = dur
+			drop[i] = true
+		}
+	}
+	out := make([]trace_event.TraceEvent, 0, len(events))
+	for i := range events {
+		if !drop[i] {
+			out = append(out, events[i])
+		}
+	}
+	return out
+}
 
-	os_utils.AppendToFile(output_file, "]}")
+func readLines(filepath string) ([]string, error) {
+	file, err := os.Open(filepath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open file: %w", err)
+	}
+	defer file.Close()
 
+	var lines []string
+	scanner := bufio.NewScanner(file)
+	buf := make([]byte, 0, 64*1024)
+	scanner.Buffer(buf, 4*1024*1024)
+	for scanner.Scan() {
+		lines = append(lines, scanner.Text())
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("error reading file: %w", err)
+	}
+	return lines, nil
 }
