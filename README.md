@@ -24,7 +24,7 @@ Via Go (module path; pulls the published module, not necessarily this GitHub def
 go install github.com/deependujha/litracer@latest
 ```
 
-Requires Go 1.23+. `go install github.com/Lightning-AI/litracer@latest` will not work until `go.mod` is renamed to that module path.
+Requires Go 1.23+ (`go.mod` language version). CI and the module toolchain use Go 1.26.6. `go install github.com/Lightning-AI/litracer@latest` will not work until `go.mod` is renamed to that module path.
 
 ---
 
@@ -148,3 +148,5 @@ Open `litdata_trace.json` in [ui.perfetto.dev](https://ui.perfetto.dev) (preferr
 go test ./...
 go build -o litracer .
 ```
+
+CI (`.github/workflows/test.yml`) runs `go test ./...` and `go build` with Go 1.26.6 on pull requests and on pushes to `main`.
