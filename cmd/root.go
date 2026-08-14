@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"runtime"
 	"strings"
 
 	"github.com/deependujha/litracer/bubbletea"
@@ -67,10 +66,7 @@ var rootCmd = &cobra.Command{
 		}
 
 		fmt.Println()
-		if numWorkers < 1 {
-			numWorkers = runtime.GOMAXPROCS(0)
-		}
-		stats := bubbletea.Run(logFilePath, numWorkers, sinkLimit, outputFilepath)
+		stats := bubbletea.Run(logFilePath, opts, outputFilepath)
 		if validate {
 			if err := validateTrace(outputFilepath, stats); err != nil {
 				fmt.Fprintln(os.Stderr, "validate:", err)
