@@ -153,3 +153,5 @@ Open `litdata_trace.json.gz` in [ui.perfetto.dev](https://ui.perfetto.dev) (pref
 go test ./...
 go build -o litracer .
 ```
+
+CI (`.github/workflows/test.yml`) runs `go test ./...` and `go build` on pull requests and on pushes to `main`.
